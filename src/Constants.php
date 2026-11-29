@@ -8,10 +8,10 @@ namespace NewsdataIO;
  * Static configuration for the Newsdata.io client: base URL, endpoint paths,
  * HTTP defaults, and the per-endpoint accepted-parameter sets.
  *
- * The parameter sets mirror the server-side filter mapping and the official
- * Python client surface. All parameter names are lowercase here; user-supplied
- * keys are lowercased before validation (the API itself is case-insensitive,
- * so `qInTitle` and `qintitle` are equivalent).
+ * The parameter sets mirror the server-side filter mapping. All parameter
+ * names are lowercase here; user-supplied keys are lowercased before
+ * validation (the API itself is case-insensitive, so `qInTitle` and
+ * `qintitle` are equivalent).
  */
 final class Constants
 {
@@ -51,6 +51,19 @@ final class Constants
 
     /** Cap on any single backoff sleep, in seconds. */
     public const DEFAULT_RETRY_BACKOFF_MAX = 60.0;
+
+    /** Seconds slept between pages in scroll / paginate mode. */
+    public const DEFAULT_PAGINATION_DELAY = 1.0;
+
+    /**
+     * Endpoints that page through results with a `page` cursor, and so accept
+     * the `scroll` / `paginate` control keys. The version 1 count endpoints
+     * end with their aggregate as an object in `results`.
+     */
+    public const PAGEABLE_ENDPOINTS = [
+        'latest', 'archive', 'crypto', 'market', 'count', 'crypto_count', 'market_count',
+        'news_v2', 'market_v2', 'crypto_v2', 'count_news_v2', 'count_market_v2', 'count_crypto_v2',
+    ];
 
     /** Allowed response size bounds (a single account cannot exceed 50). */
     public const SIZE_MIN = 1;
@@ -116,6 +129,30 @@ final class Constants
 
     /** Bound on the opening handshake, in seconds. */
     public const WS_HANDSHAKE_TIMEOUT = 10;
+
+    /**
+     * Keepalive: after this many seconds without a
+     * message the client sends a ping...
+     */
+    public const WS_PING_INTERVAL = 20.0;
+
+    /** ...and treats the connection as dead if nothing arrives within this many more. */
+    public const WS_PING_TIMEOUT = 20.0;
+
+    /** How long one read waits when keepalive is off (pingInterval null); a timeout just waits again. */
+    public const WS_IDLE_READ_TIMEOUT = 300.0;
+
+    /**
+     * Error codes the stream server sends (in its error frame, and as the
+     * close reason of close 1008) for a permanent rejection.
+     */
+    public const WS_PERMANENT_CODES = [
+        'Unauthorized',
+        'InvalidRequest',
+        'ApiLimitExceeded',
+        'ApiKeyLimitExceeded',
+        'DeviceLimitExceeded',
+    ];
 
     /**
      * Error codes on a 429 that waiting cannot fix, so they are never retried.
@@ -303,15 +340,16 @@ final class Constants
         ],
         // Real-time query registration. The real-time service is v2 only, so
         // these are the v2 filter names. No date or paging filters apply — a
-        // registered query matches news as it is published. `news_type` is set
-        // by get_websocket_register(), not by the caller.
+        // registered query matches news as it is published. `news_type` is not
+        // accepted from the caller: get_websocket_register() adds it after
+        // validation (so it also works with raw_query).
         'websocket_register' => [
             'q', 'q_in_title', 'q_in_meta', 'country', 'exclude_country',
             'category', 'exclude_category', 'language', 'exclude_language',
             'source_url', 'exclude_source_url', 'source_priority', 'timezone',
             'content', 'image', 'video', 'remove_duplicate', 'tag', 'sentiment',
             'sentiment_score', 'region', 'organization', 'creator', 'datatype',
-            'exclude_field', 'news_type',
+            'exclude_field',
         ],
         'websocket_fetch'  => [],
         'websocket_delete' => ['registration_id'],

@@ -146,11 +146,39 @@ $client->get_news_count([
 
 To pass a query string or full URL verbatim, use `raw_query`. It is mutually
 exclusive with every other parameter and is validated against the endpoint's
-allowed keys:
+allowed keys (for the v1 count endpoints it must also carry `from_date` and
+`to_date`):
 
 ```php
 $client->get_latest_news(['raw_query' => 'q=bitcoin&country=us&language=en']);
 ```
+
+### Paging: scroll and paginate
+
+The news and count methods (not the sources ones) can follow the page cursor
+for you. Add the control keys to the parameter array — they are not sent to
+the API:
+
+```php
+// scroll: one merged response, at most max_result results (optional).
+$merged = $client->get_news(['q' => 'bitcoin', 'scroll' => true, 'max_result' => 200]);
+count($merged->results);
+
+// paginate: a generator yielding one response per page, at most max_pages pages (optional).
+foreach ($client->get_news(['q' => 'bitcoin', 'paginate' => true, 'max_pages' => 5]) as $page) {
+    echo count($page->results), PHP_EOL;
+}
+```
+
+`scroll` and `paginate` are mutually exclusive. `scroll` truncates strictly to
+`max_result`; `paginate` stops at `max_pages` or when there is no next page.
+Version 2 methods follow `next_page` and return `total_results` / `next_page`;
+version 1 methods follow `nextPage` and return `totalResults` / `nextPage`. A
+version 1 count ends with its aggregate (an object in `results`): `scroll`
+returns it under `aggregate`, and `paginate` stops there. Parameters, a
+`raw_query` included, are validated once, before the first request. The client
+sleeps one second between pages; change it with
+`$client->setPaginationDelay($seconds)`.
 
 ## Client-side validation
 
@@ -158,15 +186,19 @@ Before any request is sent, parameters are validated and normalized. A
 `NewsdataValidationError` is raised (without spending API quota) when:
 
 - a parameter is not accepted by that endpoint;
-- mutually-exclusive parameters are set together — `q`/`qInTitle`/`qInMeta`,
-  `country`/`excludecountry`, `category`/`excludecategory`,
-  `language`/`excludelanguage`, `domain`/`domainurl`/`excludedomain`;
+- mutually-exclusive parameters are set together — version 1:
+  `q`/`qInTitle`/`qInMeta`, `country`/`excludecountry`,
+  `category`/`excludecategory`, `language`/`excludelanguage`,
+  `domain`/`domainurl`/`excludedomain`/`excludedomainurl`; version 2:
+  `q`/`q_in_title`/`q_in_meta`, `country`/`exclude_country`,
+  `category`/`exclude_category`, `language`/`exclude_language`,
+  `source_url`/`exclude_source_url`;
 - `size` is outside 1–50;
 - `sentiment_score` is set without `sentiment`;
-- a count endpoint is missing `from_date` or `to_date`.
+- a version 1 count endpoint is missing `from_date` or `to_date`.
 
-Booleans (`full_content`, `image`, `video`, `removeduplicate`) are coerced to
-`1` / `0`.
+Booleans (`full_content`, `image`, `video`, `removeduplicate`, and the version 2
+`content`, `remove_duplicate`) are coerced to `1` / `0`.
 
 ## Real-time news (WebSocket)
 
@@ -187,8 +219,9 @@ $registrationId = $registered->results->registration_id;
 `register()` takes the same filter names as `get_news()` (`q`, `q_in_title`,
 `country`, `exclude_country`, `source_url`, `content`, `exclude_field`,
 `timezone`, …) — the date, paging and sorting filters, `id` and `url` don't
-apply to a standing query. Registering an identical query twice throws
-`NewsdataAPIError` with status 409; the existing id is in the response body.
+apply to a standing query, and `news_type` is set by the client. Registering an
+identical query twice throws `NewsdataAPIError` with status 409; the existing id
+is in the response body. `raw_query` works here too.
 
 `fetch()` lists every registered query: `results` is a list with one entry per
 query, carrying its `registration_id`, the filters it was registered with
@@ -223,12 +256,22 @@ rejection — bad API key or unknown
 `registration_id`, exhausted API credits, or too many simultaneous devices — throws
 `NewsdataWebSocketAuthError` and is **not** retried.
 
-The server always accepts the handshake and then closes with code **1008** when
-the connection is refused, carrying one of three reasons: `invalid credentials
-or registration not found`, `api limit reached`, or `device limit reached` (more
-than 5 devices on one `registration_id`). Every other close code — including
-`1013` (`send timeout`, meaning the client read too slowly) — is transient and
-reconnects.
+When it refuses a connection, the server accepts the handshake, sends one error
+response — `{"status":"error","results":{"message":"…","code":"…"}}` — and
+closes. The stream never yields that response: it becomes the thrown error,
+whose message is the server's explanation, `getErrorCode()` its code and
+`getResponseBody()` the whole response. Close code **1008** is permanent; its
+reason is the bare code: `Unauthorized` or `InvalidRequest` (bad key or unknown
+`registration_id`), `ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
+up), `DeviceLimitExceeded` (more than 5 devices on one `registration_id`).
+Every other close code — `1011` (server error) and `1013` (the client read too
+slowly) included — is transient and reconnects; with `'reconnect' => false` it
+throws `NewsdataWebSocketError` carrying the server's message.
+
+A quiet stream is not a failure: news can be minutes apart. When nothing
+arrives for `pingInterval` seconds (default 20) the client sends a ping, and
+only when nothing comes back within `pingTimeout` more seconds (default 20) is
+the connection treated as dead and reconnected.
 
 **Each delivered article consumes 1 API credit per connected device.**
 
@@ -243,7 +286,7 @@ try {
         // ...
     }
 } catch (NewsdataWebSocketAuthError $e) {
-    echo 'rejected: ', $e->getMessage(), PHP_EOL;
+    echo 'rejected (', $e->getErrorCode(), '): ', $e->getMessage(), PHP_EOL;
 } catch (NewsdataWebSocketError $e) {
     echo 'stream error: ', $e->getMessage(), PHP_EOL;
 }
@@ -257,22 +300,24 @@ $ws = new NewsdataWebSocket($api, [
     'reconnect'         => true,   // auto-reconnect on transient drops; default true
     'reconnectDelay'    => 1.0,    // seconds before the first reconnect (doubles each retry)
     'reconnectDelayMax' => 30.0,   // cap on the reconnect delay
-    'handshakeTimeout'  => 10,     // seconds to wait for the opening handshake
+    'handshakeTimeout'  => 10,     // seconds to wait for the opening handshake (only)
+    'pingInterval'      => 20.0,   // seconds of silence before a keepalive ping; null = no keepalive
+    'pingTimeout'       => 20.0,   // seconds to wait for anything after that ping
 ]);
 ```
 
 > **Streaming needs one extra package.** PHP has no WebSocket client in core, so
 > `stream()` requires [`phrity/websocket`](https://packagist.org/packages/phrity/websocket)
-> (PHP 8.1+):
+> version 4 (PHP 8.1+; tested with 4.1):
 >
 > ```bash
-> composer require phrity/websocket
+> composer require phrity/websocket:^4.1
 > ```
 >
 > It is an **optional** dependency — everything else in this SDK, including the
 > three `websocket/*` management endpoints above, works without it on every
-> supported PHP version. `stream()` throws a `NewsdataWebSocketError` telling
-> you to install it if it is missing.
+> supported PHP version. `stream()` throws a `NewsdataWebSocketError` at once,
+> telling you to install it, if it is missing.
 
 Runnable example: [`examples/websocket.php`](examples/websocket.php).
 
@@ -314,9 +359,17 @@ NewsdataException                       (catch-all base)
 │   │    real-time registration slots, not credits)
 │   └── NewsdataServerError             (5xx)
 ├── NewsdataNetworkError                (cURL / connectivity)
-└── NewsdataWebSocketError              (real-time stream)
+└── NewsdataWebSocketError              (real-time stream; getErrorCode(), getResponseBody())
     └── NewsdataWebSocketAuthError      (policy-violation close 1008)
 ```
+
+### Upgrading from 1.x
+
+`NewsdataIO\NewsdataAPIException`, the single exception class of 1.x, is no longer thrown
+(the class still exists, marked deprecated, so old code keeps loading). A
+`catch (NewsdataAPIException $e)` block now silently stops catching API errors:
+catch `NewsdataException` (everything the SDK throws) or the specific
+`NewsdataAPIError` / `NewsdataNetworkError` / … subclasses above instead.
 
 ## Configuration
 
@@ -333,10 +386,12 @@ $client->setProxy([
 $client->setLogger($psr3Logger);   // API key is redacted from logged URLs
 ```
 
-Retries cover network errors, HTTP 429, and 5xx responses. 429 honors the
-`Retry-After` header (integer seconds or HTTP-date); otherwise backoff is
-exponential (`2s → 4s → 8s …`, capped). Auth and other 4xx errors are never
-retried.
+Retries cover network errors, HTTP 429, and 5xx responses. A 429 waits for its
+`Retry-After` (integer seconds or HTTP-date) plus one second; without the
+header, backoff is exponential (`2s → 4s → 8s …`, capped). When `Retry-After`
+is longer than `setRetryBackoffMax()` (default 60 s), the call throws
+`NewsdataRateLimitError` at once with `getRetryAfter()` set, leaving the wait
+to you. Auth and other 4xx errors are never retried.
 
 A 429 that waiting cannot fix is never retried.
 `NewsdataApiLimitExceededError` means the account's whole credit pool is

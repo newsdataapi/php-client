@@ -18,6 +18,15 @@ namespace NewsdataIO;
  *
  *     $client = new NewsdataApi(NEWSDATA_API_KEY);
  *     $response = $client->get_latest_news(['q' => 'bitcoin', 'country' => 'us']);
+ *
+ * The news and count methods (not the sources ones) also page for you:
+ * `'scroll' => true` (with an optional `'max_result' => N`)
+ * follows the page cursor and returns one merged response, and
+ * `'paginate' => true` (with an optional `'max_pages' => N`) returns a
+ * generator yielding one response per page.
+ *
+ *     $merged = $client->get_news(['q' => 'bitcoin', 'scroll' => true, 'max_result' => 200]);
+ *     foreach ($client->get_news(['q' => 'bitcoin', 'paginate' => true, 'max_pages' => 5]) as $page) { ... }
  */
 class NewsdataApi extends NewsdataApiBase
 {
@@ -58,6 +67,14 @@ class NewsdataApi extends NewsdataApiBase
     public function setRetryBackoffMax(float $seconds): void
     {
         $this->retryBackoffMax = $seconds;
+    }
+
+    /**
+     * Seconds to sleep between pages in scroll / paginate mode (default 1).
+     */
+    public function setPaginationDelay(float $seconds): void
+    {
+        $this->paginationDelay = max(0.0, $seconds);
     }
 
     /**
@@ -304,8 +321,9 @@ class NewsdataApi extends NewsdataApiBase
      */
     public function get_websocket_register(array $data = [])
     {
-        $data['news_type'] = Constants::WS_NEWS_TYPE;
-        return $this->request('websocket_register', $data);
+        // news_type names the feed; the client adds it after validation, so a
+        // raw_query (which must be the only caller parameter) works too.
+        return $this->request('websocket_register', $data, ['news_type' => Constants::WS_NEWS_TYPE]);
     }
 
     /**
