@@ -8,8 +8,7 @@ use NewsdataIO\Exception\NewsdataValidationError;
 
 /**
  * Validates and normalizes a user-supplied parameter array for a given
- * endpoint, mirroring the client-side checks performed by the official
- * Python client:
+ * endpoint, before the request is sent:
  *
  *  - keys are lowercased (the API is case-insensitive);
  *  - `null` values are dropped;
@@ -63,20 +62,12 @@ final class ParamValidator
                     'raw_query'
                 );
             }
-            return self::parseRawQuery($params['raw_query'], $allowed);
+            $values = self::parseRawQuery($params['raw_query'], $allowed);
+            self::requireDateRange($endpoint, $values);
+            return $values;
         }
 
-        // Count endpoints require an explicit date range.
-        if (in_array($endpoint, Constants::REQUIRES_DATE_RANGE, true)) {
-            foreach (['from_date', 'to_date'] as $required) {
-                if (!isset($params[$required]) || $params[$required] === '') {
-                    throw new NewsdataValidationError(
-                        "{$required} is required for the {$endpoint} endpoint",
-                        $required
-                    );
-                }
-            }
-        }
+        self::requireDateRange($endpoint, $params);
 
         self::checkMutex($params);
 
@@ -105,6 +96,27 @@ final class ParamValidator
         }
 
         return $validated;
+    }
+
+    /**
+     * Count endpoints require an explicit date range, whether the dates are
+     * passed as parameters or inside raw_query.
+     *
+     * @throws NewsdataValidationError
+     */
+    private static function requireDateRange(string $endpoint, array $values): void
+    {
+        if (!in_array($endpoint, Constants::REQUIRES_DATE_RANGE, true)) {
+            return;
+        }
+        foreach (['from_date', 'to_date'] as $required) {
+            if (!isset($values[$required]) || $values[$required] === '') {
+                throw new NewsdataValidationError(
+                    "{$required} is required for the {$endpoint} endpoint",
+                    $required
+                );
+            }
+        }
     }
 
     /**

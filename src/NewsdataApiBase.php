@@ -42,6 +42,9 @@ class NewsdataApiBase
     /** @var float Cap on a single backoff sleep, in seconds. */
     protected $retryBackoffMax = Constants::DEFAULT_RETRY_BACKOFF_MAX;
 
+    /** @var float Seconds slept between pages in scroll / paginate mode. */
+    protected $paginationDelay = Constants::DEFAULT_PAGINATION_DELAY;
+
     /** @var bool Decode JSON responses as associative arrays. */
     protected $decodeJsonAsArray = false;
 
@@ -74,19 +77,199 @@ class NewsdataApiBase
     /**
      * Validate parameters and execute a request against the named endpoint.
      *
-     * @param string $endpoint One of {@see Constants::ENDPOINTS}.
-     * @param array  $data      Raw user parameters.
+     * On the endpoints in {@see Constants::PAGEABLE_ENDPOINTS}, `$data` may
+     * also carry the paging control keys: `'scroll' => true`
+     * (follow the page cursor and return one merged response, at most
+     * `max_result` results) or `'paginate' => true` (return a generator
+     * yielding one response per page, at most `max_pages` pages). They are
+     * not sent to the API. Parameters are validated once, before the first
+     * request.
      *
-     * @return array|object Decoded response body.
+     * @param string               $endpoint One of {@see Constants::ENDPOINTS}.
+     * @param array                $data     Raw user parameters.
+     * @param array<string,string> $fixed    Parameters the client itself adds
+     *                                       after validation.
+     *
+     * @return array|object|\Generator Decoded response body; the merged
+     *                                 response (scroll); or a generator (paginate).
      */
-    protected function request(string $endpoint, array $data)
+    protected function request(string $endpoint, array $data, array $fixed = [])
     {
         if (!isset(Constants::ENDPOINTS[$endpoint])) {
             throw new Exception\NewsdataValidationError("Unknown endpoint: {$endpoint}");
         }
-        $params = ParamValidator::validate($endpoint, $data);
+        $mode = in_array($endpoint, Constants::PAGEABLE_ENDPOINTS, true)
+            ? $this->takePagingControls($data)
+            : ['scroll' => false, 'paginate' => false, 'max_result' => null, 'max_pages' => null];
+
+        $params = array_merge(ParamValidator::validate($endpoint, $data), $fixed);
         $baseUrl = Constants::BASE_URL . Constants::ENDPOINTS[$endpoint];
+
+        if ($mode['scroll']) {
+            return $this->scrollAll($baseUrl, $params, $endpoint, $mode['max_result']);
+        }
+        if ($mode['paginate']) {
+            return $this->paginatePages($baseUrl, $params, $endpoint, $mode['max_pages']);
+        }
         return $this->execute($baseUrl, $params, $endpoint);
+    }
+
+    /**
+     * Remove the scroll / paginate control keys from $data and return them.
+     *
+     * @return array{scroll:bool,paginate:bool,max_result:int|null,max_pages:int|null}
+     *
+     * @throws Exception\NewsdataValidationError
+     */
+    private function takePagingControls(array &$data): array
+    {
+        $mode = ['scroll' => false, 'paginate' => false, 'max_result' => null, 'max_pages' => null];
+        foreach ($data as $key => $value) {
+            $name = strtolower((string) $key);
+            if (!array_key_exists($name, $mode)) {
+                continue;
+            }
+            unset($data[$key]);
+            if ($name === 'scroll' || $name === 'paginate') {
+                if (!is_bool($value)) {
+                    throw new Exception\NewsdataValidationError("{$name} must be a boolean", $name);
+                }
+                $mode[$name] = $value;
+            } elseif ($value !== null) {
+                if (!is_int($value) || $value < 1) {
+                    throw new Exception\NewsdataValidationError("{$name} must be a positive integer", $name);
+                }
+                $mode[$name] = $value;
+            }
+        }
+        if ($mode['scroll'] && $mode['paginate']) {
+            throw new Exception\NewsdataValidationError('scroll and paginate are mutually exclusive', 'scroll');
+        }
+        return $mode;
+    }
+
+    /**
+     * Follow the page cursor and return one merged response (scroll mode).
+     *
+     * Version 1 endpoints read and return `totalResults` / `nextPage`,
+     * version 2 `total_results` / `next_page`. A version 1 count endpoint
+     * ends with its aggregate as an object in `results`; that is returned
+     * under `aggregate`.
+     *
+     * @param array<string,string> $params Validated parameters.
+     *
+     * @return array|object
+     */
+    private function scrollAll(string $baseUrl, array $params, string $endpoint, ?int $maxResult)
+    {
+        [$totalKey, $nextKey] = $this->pagingKeys($endpoint);
+        $isCount = in_array($endpoint, Constants::REQUIRES_DATE_RANGE, true);
+        $accumulated = [];
+        $total = null;
+        $next = null;
+        $aggregate = null;
+        $request = $params;
+
+        while (true) {
+            $response = $this->execute($baseUrl, $request, $endpoint);
+            $total = $this->field($response, $totalKey) ?? $total;
+            $results = $this->field($response, 'results');
+            if (is_array($results) && self::isList($results)) {
+                $accumulated = array_merge($accumulated, $results);
+            } elseif ($isCount && (is_array($results) || is_object($results))) {
+                $aggregate = $results;
+            }
+            $next = $this->field($response, $nextKey);
+
+            if ($maxResult !== null && count($accumulated) >= $maxResult) {
+                $accumulated = array_slice($accumulated, 0, $maxResult);
+                $next = null;
+                break;
+            }
+            if ($next === null || $next === '') {
+                break;
+            }
+            $request['page'] = (string) $next;
+            $this->sleepSeconds($this->paginationDelay);
+        }
+
+        $merged = [$totalKey => $total, 'results' => $accumulated, $nextKey => $next];
+        if ($aggregate !== null) {
+            $merged['aggregate'] = $aggregate;
+        }
+        return $this->decodeJsonAsArray ? $merged : (object) $merged;
+    }
+
+    /**
+     * Yield one response per page, up to $maxPages (paginate mode).
+     *
+     * @param array<string,string> $params Validated parameters.
+     *
+     * @return \Generator<int, array|object>
+     */
+    private function paginatePages(string $baseUrl, array $params, string $endpoint, ?int $maxPages): \Generator
+    {
+        $nextKey = $this->pagingKeys($endpoint)[1];
+        $isCount = in_array($endpoint, Constants::REQUIRES_DATE_RANGE, true);
+        $request = $params;
+        $pages = 0;
+
+        while (true) {
+            $response = $this->execute($baseUrl, $request, $endpoint);
+            yield $response;
+            $pages++;
+
+            // A version 1 count ends with its aggregate (an object, not a list).
+            $results = $this->field($response, 'results');
+            if ($isCount && $results !== null && !(is_array($results) && self::isList($results))) {
+                return;
+            }
+            if ($maxPages !== null && $pages >= $maxPages) {
+                return;
+            }
+            $next = $this->field($response, $nextKey);
+            if ($next === null || $next === '') {
+                return;
+            }
+            $request['page'] = (string) $next;
+            $this->sleepSeconds($this->paginationDelay);
+        }
+    }
+
+    /**
+     * The total and cursor keys of an endpoint's responses.
+     *
+     * @return array{0:string,1:string}
+     */
+    private function pagingKeys(string $endpoint): array
+    {
+        return substr($endpoint, -3) === '_v2'
+            ? ['total_results', 'next_page']
+            : ['totalResults', 'nextPage'];
+    }
+
+    /**
+     * A top-level field of a decoded response, in either decode mode.
+     *
+     * @param mixed $body
+     *
+     * @return mixed
+     */
+    private function field($body, string $name)
+    {
+        if (is_array($body)) {
+            return $body[$name] ?? null;
+        }
+        if (is_object($body)) {
+            return $body->{$name} ?? null;
+        }
+        return null;
+    }
+
+    /** Whether $value is a list (sequential keys 0..n-1), not a JSON object. */
+    private static function isList(array $value): bool
+    {
+        return $value === [] || array_keys($value) === range(0, count($value) - 1);
     }
 
     /**
@@ -158,7 +341,9 @@ class NewsdataApiBase
                 // A 429 covers a burst limit, a rate limit, and exhausted API
                 // credits. Only the first two are worth retrying.
                 $quotaError = $this->quotaExhaustedError($body);
-                if ($quotaError !== null || $attempt >= $attempts) {
+                // A wait longer than retryBackoffMax is left to the caller.
+                $waitTooLong = $retryAfter !== null && $retryAfter > $this->retryBackoffMax;
+                if ($quotaError !== null || $attempt >= $attempts || $waitTooLong) {
                     $errorClass = $quotaError !== null ? $quotaError : NewsdataRateLimitError::class;
 
                     throw new $errorClass(
@@ -168,8 +353,10 @@ class NewsdataApiBase
                         $retryAfter
                     );
                 }
-                $sleep = $retryAfter !== null ? (float) $retryAfter : $this->backoff($attempt);
-                $this->log('warning', "429 rate limit; sleeping {$sleep}s");
+                // Retry-After is in whole seconds: one second more keeps the
+                // retry from arriving just before the limit resets.
+                $sleep = $retryAfter !== null ? (float) $retryAfter + 1.0 : $this->backoff($attempt);
+                $this->log('warning', "429 rate limit (attempt {$attempt}/{$attempts}); sleeping {$sleep}s");
                 $this->sleepSeconds($sleep);
                 continue;
             }
@@ -218,7 +405,7 @@ class NewsdataApiBase
      *
      * @throws NewsdataNetworkError
      */
-    private function httpGet(string $url, string $method = 'GET'): array
+    protected function httpGet(string $url, string $method = 'GET'): array
     {
         $ch = curl_init();
         curl_setopt_array($ch, $this->curlOptions($url, $method));
@@ -442,7 +629,7 @@ class NewsdataApiBase
         return min($delay, $this->retryBackoffMax);
     }
 
-    private function sleepSeconds(float $seconds): void
+    protected function sleepSeconds(float $seconds): void
     {
         if ($seconds > 0) {
             usleep((int) round($seconds * 1000000));

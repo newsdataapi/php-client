@@ -95,6 +95,24 @@ final class ParamValidatorTest extends TestCase
         $this->assertSame(['from_date' => '2024-01-01', 'to_date' => '2024-01-02'], $out);
     }
 
+    public function testCountRawQueryMustCarryBothDates(): void
+    {
+        foreach ([['count', 'q=x&from_date=2024-01-01', 'to_date'], ['crypto_count', 'coin=btc', 'from_date']] as [$endpoint, $raw, $missing]) {
+            try {
+                ParamValidator::validate($endpoint, ['raw_query' => $raw]);
+                $this->fail("expected NewsdataValidationError for {$endpoint}");
+            } catch (NewsdataValidationError $e) {
+                $this->assertSame($missing, $e->getParam());
+            }
+        }
+    }
+
+    public function testCountRawQueryWithBothDatesAccepted(): void
+    {
+        $out = ParamValidator::validate('market_count', ['raw_query' => 'q=x&from_date=2024-01-01&to_date=2024-01-02']);
+        $this->assertSame(['q' => 'x', 'from_date' => '2024-01-01', 'to_date' => '2024-01-02'], $out);
+    }
+
     public function testRawQueryParsedAndValidated(): void
     {
         $out = ParamValidator::validate('latest', ['raw_query' => 'q=foo&country=us']);

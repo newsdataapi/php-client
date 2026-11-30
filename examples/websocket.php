@@ -5,9 +5,9 @@
  *
  *   NEWSDATA_API_KEY=<your key> php examples/websocket.php
  *
- * Streaming needs the optional phrity/websocket package (PHP 8.1+):
+ * Streaming needs the optional phrity/websocket package, version 4 (PHP 8.1+):
  *
- *   composer require phrity/websocket
+ *   composer require phrity/websocket:^4.1
  *
  * Articles are matched by a registered query. If NEWSDATA_REGISTRATION_ID is
  * set, that query is streamed directly; otherwise this registers a demo query
@@ -70,7 +70,9 @@ try {
         }
     }
 } catch (NewsdataWebSocketAuthError $e) {
-    fwrite(STDERR, 'rejected: ' . $e->getMessage() . PHP_EOL);
+    // A refusal is never yielded as news: the server's explanation arrives
+    // here, with its code (Unauthorized, ApiLimitExceeded, DeviceLimitExceeded, ...).
+    fwrite(STDERR, 'rejected (' . $e->getErrorCode() . '): ' . $e->getMessage() . PHP_EOL);
     exit(1);
 } catch (NewsdataWebSocketError $e) {
     fwrite(STDERR, 'stream error: ' . $e->getMessage() . PHP_EOL);

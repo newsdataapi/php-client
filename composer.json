@@ -41,7 +41,7 @@
   },
   "suggest": {
     "psr/log": "Allows attaching a PSR-3 logger via NewsdataApi::setLogger()",
-    "phrity/websocket": "Required for real-time streaming via NewsdataWebSocket::stream() (PHP 8.1+)"
+    "phrity/websocket": "Required for real-time streaming via NewsdataWebSocket::stream(): version ^4.1 (PHP 8.1+), the range this SDK is tested with"
   },
   "autoload": {
     "psr-4": {
