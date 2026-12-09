@@ -18,11 +18,11 @@ use NewsdataIO\Exception\NewsdataWebSocketError;
  *     $ws  = new NewsdataWebSocket($api);
  *
  *     $registered = $ws->register(['q' => 'bitcoin']);
- *     $id = $registered['results']['registration_id'];
+ *     $id = $registered->results->registration_id;
  *
  *     foreach ($ws->stream($id) as $response) {
- *         foreach ($response['results'] as $article) {
- *             echo $article['title'], PHP_EOL;
+ *         foreach ($response->results as $article) {
+ *             echo $article->title, PHP_EOL;
  *         }
  *     }
  *
@@ -45,7 +45,7 @@ use NewsdataIO\Exception\NewsdataWebSocketError;
  * Streaming needs the optional `phrity/websocket` package (PHP 8.1+; tested
  * with 4.1):
  *
- *     composer require phrity/websocket
+ *     composer require phrity/websocket:^4.1
  *
  * The REST management calls below work without it, on every supported PHP.
  */
@@ -198,8 +198,8 @@ class NewsdataWebSocket
         // Fail at once, not on every reconnect attempt.
         if ($this->connector === null && !self::phrityInstalled()) {
             throw new NewsdataWebSocketError(
-                'Real-time streaming needs the phrity/websocket package: '
-                . 'composer require phrity/websocket'
+                'Real-time streaming needs the phrity/websocket package (4.x): '
+                . 'composer require phrity/websocket:^4.1'
             );
         }
 
@@ -349,7 +349,7 @@ class NewsdataWebSocket
         ) {
             throw new NewsdataWebSocketError(
                 'Real-time streaming needs the phrity/websocket package (4.x): '
-                . 'composer require phrity/websocket'
+                . 'composer require phrity/websocket:^4.1'
             );
         }
 
@@ -370,9 +370,18 @@ class NewsdataWebSocket
         return $client;
     }
 
+    /**
+     * Whether phrity/websocket 4.x is installed: the client and the 4.x
+     * middleware classes connect() uses. An older version has the client but
+     * not the middleware, and must fail here, before the reconnect loop.
+     */
     private static function phrityInstalled(): bool
     {
-        return class_exists('WebSocket\\Client') && class_exists('Phrity\\Net\\Uri');
+        return class_exists('WebSocket\\Client')
+            && class_exists('Phrity\\Net\\Uri')
+            && class_exists('WebSocket\\Middleware\\CloseHandler')
+            && class_exists('WebSocket\\Middleware\\PingResponder')
+            && class_exists('WebSocket\\Middleware\\Callback');
     }
 
     /** Whether $e is phrity's read timeout (no data within the read timeout). */

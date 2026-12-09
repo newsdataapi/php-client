@@ -7,8 +7,10 @@ namespace NewsdataIO;
 /**
  * Official PHP client for the Newsdata.io REST API.
  *
- * Each endpoint method takes an associative array of parameters (a single
- * value or an array of values per key) and returns the decoded response body.
+ * The news, count, sources and register methods take an associative array of
+ * parameters (a single value or an array of values per key);
+ * get_websocket_fetch() takes none and get_websocket_delete() takes a
+ * registration id. Each returns the decoded response body.
  * Parameters are validated client-side before the request is sent; failures
  * raise the typed exceptions in the {@see \NewsdataIO\Exception} namespace.
  *
@@ -16,8 +18,8 @@ namespace NewsdataIO;
  *
  *     use NewsdataIO\NewsdataApi;
  *
- *     $client = new NewsdataApi(NEWSDATA_API_KEY);
- *     $response = $client->get_latest_news(['q' => 'bitcoin', 'country' => 'us']);
+ *     $client = new NewsdataApi('YOUR_API_KEY');
+ *     $response = $client->get_news(['q' => 'bitcoin', 'country' => 'us']);
  *
  * The news and count methods (not the sources ones) also page for you:
  * `'scroll' => true` (with an optional `'max_result' => N`)
@@ -110,7 +112,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_latest_news(array $data = [])
     {
@@ -122,7 +124,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_crypto_news(array $data = [])
     {
@@ -134,7 +136,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function news_archive(array $data = [])
     {
@@ -158,7 +160,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_market_news(array $data = [])
     {
@@ -166,12 +168,13 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate news counts for a date range. GET /1/count
+     * News counts for a date range: one total, or one count per time interval
+     * when `interval` is set. GET /1/count
      * Requires `from_date` and `to_date`.
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_news_count(array $data = [])
     {
@@ -179,12 +182,13 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate crypto news counts for a date range. GET /1/crypto/count
+     * Crypto news counts for a date range: one total, or one count per time
+     * interval when `interval` is set. GET /1/crypto/count
      * Requires `from_date` and `to_date`.
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_crypto_count(array $data = [])
     {
@@ -192,12 +196,13 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate market news counts for a date range. GET /1/market/count
+     * Market news counts for a date range: one total, or one count per time
+     * interval when `interval` is set. GET /1/market/count
      * Requires `from_date` and `to_date`.
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_market_count(array $data = [])
     {
@@ -220,7 +225,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_news(array $data = [])
     {
@@ -232,7 +237,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_market(array $data = [])
     {
@@ -244,7 +249,7 @@ class NewsdataApi extends NewsdataApiBase
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_crypto(array $data = [])
     {
@@ -264,11 +269,12 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate news counts. GET /2/count/news
+     * News counts per time interval; the overall count is in `total_results`.
+     * GET /2/count/news
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_count_news(array $data = [])
     {
@@ -276,11 +282,12 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate market news counts. GET /2/count/market
+     * Market news counts per time interval; the overall count is in
+     * `total_results`. GET /2/count/market
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_count_market(array $data = [])
     {
@@ -288,11 +295,12 @@ class NewsdataApi extends NewsdataApiBase
     }
 
     /**
-     * Aggregate crypto news counts. GET /2/count/crypto
+     * Crypto news counts per time interval; the overall count is in
+     * `total_results`. GET /2/count/crypto
      *
      * @param array $data
      *
-     * @return array|object
+     * @return array|object|\Generator
      */
     public function get_count_crypto(array $data = [])
     {

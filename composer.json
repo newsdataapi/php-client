@@ -1,7 +1,7 @@
 {
   "name": "newsdataio/newsdataapi",
   "type": "library",
-  "description": "Official PHP client (SDK) for the Newsdata.io News API \u2014 fetch real-time, historical, crypto, and stock-market news via REST with validation, retries, and error handling.",
+  "description": "Official PHP client (SDK) for the Newsdata.io News API \u2014 fetch latest, historical, crypto, and stock-market news via REST with validation, retries, and error handling.",
   "keywords": [
     "news",
     "newsdata",

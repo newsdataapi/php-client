@@ -6,9 +6,7 @@ require_once __DIR__ . '/config.php';
 use NewsdataIO\Exception\NewsdataException;
 use NewsdataIO\NewsdataApi;
 
-$newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
-
-// from_date and to_date are required for every count endpoint.
+// from_date and to_date are optional on the v2 count endpoints.
 $base = [
     'from_date' => '2024-01-01',
     'to_date'   => '2024-01-31',
@@ -16,11 +14,14 @@ $base = [
 ];
 
 try {
-    $news   = $newsdataApiObj->get_news_count($base + ['q' => 'election']);
-    $crypto = $newsdataApiObj->get_crypto_count($base + ['coin' => 'btc']);
-    $market = $newsdataApiObj->get_market_count($base + ['market_id' => 'AAPL']);
+    $newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
+    $news   = $newsdataApiObj->get_count_news($base + ['q' => 'election']);
+    $crypto = $newsdataApiObj->get_count_crypto($base + ['coin' => 'btc']);
+    // market_id takes a listing id (aapl-us-vy), not a bare ticker.
+    $market = $newsdataApiObj->get_count_market($base + ['market_id' => 'aapl-us-vy']);
 
     var_dump($news, $crypto, $market);
 } catch (NewsdataException $e) {
     echo 'Request failed: ' . $e->getMessage() . PHP_EOL;
+    exit(1);
 }

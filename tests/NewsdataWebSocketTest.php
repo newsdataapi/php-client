@@ -521,7 +521,63 @@ class NewsdataWebSocketTest extends TestCase
             $ws->stream('reg-1')->current();
             $this->fail('expected NewsdataWebSocketError');
         } catch (NewsdataWebSocketError $e) {
-            $this->assertStringContainsString('phrity/websocket', $e->getMessage());
+            $this->assertStringContainsString('composer require phrity/websocket:^4.1', $e->getMessage());
+        }
+        $this->assertLessThan(1.0, microtime(true) - $started);
+    }
+
+    /**
+     * A phrity/websocket without the 4.x middleware classes: the install
+     * hint names the supported version. Declares stand-in classes, so it runs
+     * in its own process.
+     *
+     * @group no-phrity
+     * @runInSeparateProcess
+     */
+    public function testWithAnOlderPhrityStreamNamesTheSupportedVersion(): void
+    {
+        if (class_exists('WebSocket\\Client')) {
+            $this->markTestSkipped('phrity/websocket is installed here');
+        }
+        // Only the two classes stream() checks before connecting.
+        eval('namespace WebSocket; class Client {}');
+        eval('namespace Phrity\\Net; class Uri {}');
+        $ws = new NewsdataWebSocket($this->api(), ['reconnect' => false]);
+
+        try {
+            $ws->stream('reg-1')->current();
+            $this->fail('expected NewsdataWebSocketError');
+        } catch (NewsdataWebSocketError $e) {
+            $this->assertStringContainsString('(4.x)', $e->getMessage());
+            $this->assertStringContainsString('composer require phrity/websocket:^4.1', $e->getMessage());
+        }
+    }
+
+    /**
+     * The same older phrity/websocket with the default reconnect=true: the
+     * stream must fail at once, not retry the install error forever.
+     *
+     * @group no-phrity
+     * @runInSeparateProcess
+     */
+    public function testWithAnOlderPhrityStreamFailsAtOnceEvenWithReconnect(): void
+    {
+        if (class_exists('WebSocket\\Client')) {
+            $this->markTestSkipped('phrity/websocket is installed here');
+        }
+        eval('namespace WebSocket; class Client {}');
+        eval('namespace Phrity\\Net; class Uri {}');
+        $ws = new NewsdataWebSocket($this->api(), ['reconnectDelay' => 0.001, 'reconnectDelayMax' => 0.001]);
+
+        $started = microtime(true);
+        try {
+            foreach ($ws->stream('reg-1') as $ignored) {
+                break;
+            }
+            $this->fail('expected NewsdataWebSocketError');
+        } catch (NewsdataWebSocketError $e) {
+            $this->assertStringContainsString('(4.x)', $e->getMessage());
+            $this->assertStringContainsString('composer require phrity/websocket:^4.1', $e->getMessage());
         }
         $this->assertLessThan(1.0, microtime(true) - $started);
     }
