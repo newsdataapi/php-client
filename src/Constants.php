@@ -11,7 +11,8 @@ namespace NewsdataIO;
  * The parameter sets mirror the server-side filter mapping. All parameter
  * names are lowercase here; user-supplied keys are lowercased before
  * validation (the API itself is case-insensitive, so `qInTitle` and
- * `qintitle` are equivalent).
+ * `qintitle` are the same version 1 parameter, and `Q_IN_TITLE` and
+ * `q_in_title` the same version 2 one).
  */
 final class Constants
 {
@@ -57,8 +58,9 @@ final class Constants
 
     /**
      * Endpoints that page through results with a `page` cursor, and so accept
-     * the `scroll` / `paginate` control keys. The version 1 count endpoints
-     * end with their aggregate as an object in `results`.
+     * the `scroll` / `paginate` control keys. A version 1 count endpoint
+     * called without `interval` answers with one aggregate object in
+     * `results`; every version 2 count returns a list of per-interval counts.
      */
     public const PAGEABLE_ENDPOINTS = [
         'latest', 'archive', 'crypto', 'market', 'count', 'crypto_count', 'market_count',

@@ -152,9 +152,11 @@ class NewsdataApiBase
      * Follow the page cursor and return one merged response (scroll mode).
      *
      * Version 1 endpoints read and return `totalResults` / `nextPage`,
-     * version 2 `total_results` / `next_page`. A version 1 count endpoint
-     * ends with its aggregate as an object in `results`; that is returned
-     * under `aggregate`.
+     * version 2 `total_results` / `next_page`. List results are merged, which
+     * covers every version 2 count and a version 1 count called with
+     * `interval`. Only a version 1 count called without `interval` answers
+     * with one aggregate object in `results`; that is returned under
+     * `aggregate`.
      *
      * @param array<string,string> $params Validated parameters.
      *
@@ -219,7 +221,8 @@ class NewsdataApiBase
             yield $response;
             $pages++;
 
-            // A version 1 count ends with its aggregate (an object, not a list).
+            // A version 1 count called without interval answers with one
+            // aggregate object, not a list; there is no further page.
             $results = $this->field($response, 'results');
             if ($isCount && $results !== null && !(is_array($results) && self::isList($results))) {
                 return;

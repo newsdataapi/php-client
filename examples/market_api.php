@@ -6,16 +6,18 @@ require_once __DIR__ . '/config.php';
 use NewsdataIO\Exception\NewsdataException;
 use NewsdataIO\NewsdataApi;
 
-$newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
-
+// market_id takes a listing id (aapl-us-vy), not a bare ticker; each
+// article's market_id field lists the ids it mentions.
 $data = [
     'q'         => 'apple',
-    'market_id' => 'AAPL',
+    'market_id' => 'aapl-us-vy',
 ];
 
 try {
-    $response = $newsdataApiObj->get_market_news($data);
+    $newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
+    $response = $newsdataApiObj->get_market($data);
     var_dump($response);
 } catch (NewsdataException $e) {
     echo 'Request failed: ' . $e->getMessage() . PHP_EOL;
+    exit(1);
 }

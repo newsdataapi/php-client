@@ -83,17 +83,93 @@ class PaginationTest extends TestCase
 
     public function testScrollOnAVersion1CountKeepsTheAggregate(): void
     {
+        // The live shape of a version 1 count called without interval: one
+        // page, totalResults 0, one aggregate object, no cursor.
         $api = new ScriptedApi([
-            self::v1Page([['date' => '2026-01-01', 'count' => 5]], 'n2'),
-            self::v1Page(['total' => 5], null),
+            self::v1Page(['count' => 322409], null, 0),
         ]);
 
         $merged = $api->get_news_count([
             'q' => 'x', 'from_date' => '2026-01-01', 'to_date' => '2026-01-02', 'scroll' => true,
         ]);
 
-        $this->assertCount(1, $merged->results);
-        $this->assertSame(5, $merged->aggregate->total);
+        $this->assertSame([], $merged->results);
+        $this->assertSame(322409, $merged->aggregate->count);
+        $this->assertSame(0, $merged->totalResults);
+        $this->assertNull($merged->nextPage);
+        $this->assertCount(1, $api->urls);
+    }
+
+    /**
+     * A version 2 count answers with a list of per-interval buckets on every
+     * page, never one object: the pages are merged like articles.
+     *
+     * @return array<int,array>
+     */
+    private static function v2CountPages(): array
+    {
+        return [
+            self::v2Page([
+                ['date_time' => '2026-11-29T15:00:00Z', 'count' => 16],
+                ['date_time' => '2026-11-29T14:00:00Z', 'count' => 17],
+                ['date_time' => '2026-11-29T13:00:00Z', 'count' => 18],
+            ], '1795784400000000000', 4352),
+            self::v2Page([
+                ['date_time' => '2026-11-29T12:00:00Z', 'count' => 19],
+                ['date_time' => '2026-11-29T11:00:00Z', 'count' => 20],
+            ], null, 4352),
+        ];
+    }
+
+    public function testScrollOnAVersion2CountMergesTheBuckets(): void
+    {
+        $api = new ScriptedApi(self::v2CountPages());
+
+        $merged = $api->get_count_news(['q' => 'x', 'interval' => 'hour', 'scroll' => true]);
+
+        $this->assertSame([
+            ['2026-11-29T15:00:00Z', 16],
+            ['2026-11-29T14:00:00Z', 17],
+            ['2026-11-29T13:00:00Z', 18],
+            ['2026-11-29T12:00:00Z', 19],
+            ['2026-11-29T11:00:00Z', 20],
+        ], array_map(function ($b) {
+            return [$b->date_time, $b->count];
+        }, $merged->results));
+        $this->assertSame(4352, $merged->total_results);
+        $this->assertNull($merged->next_page);
+        $this->assertFalse(property_exists($merged, 'aggregate'), 'a version 2 count has no aggregate');
+        $this->assertCount(2, $api->urls);
+        $this->assertSame('/api/2/count/news', parse_url($api->urls[1], PHP_URL_PATH));
+        $this->assertSame('1795784400000000000', $api->query(1)['page']);
+    }
+
+    public function testScrollOnAVersion2CountTruncatesToMaxResult(): void
+    {
+        $api = new ScriptedApi(self::v2CountPages());
+        $api->setDecodeJsonAsArray(true);
+
+        $merged = $api->get_count_news([
+            'q' => 'x', 'interval' => 'hour', 'scroll' => true, 'max_result' => 4,
+        ]);
+
+        $this->assertSame([
+            '2026-11-29T15:00:00Z', '2026-11-29T14:00:00Z', '2026-11-29T13:00:00Z', '2026-11-29T12:00:00Z',
+        ], array_column($merged['results'], 'date_time'));
+        $this->assertArrayNotHasKey('aggregate', $merged);
+    }
+
+    public function testPaginateOnAVersion2CountYieldsEachPageOfBuckets(): void
+    {
+        $api = new ScriptedApi(self::v2CountPages());
+
+        $sizes = [];
+        foreach ($api->get_count_news(['q' => 'x', 'interval' => 'hour', 'paginate' => true]) as $page) {
+            $sizes[] = count($page->results);
+        }
+
+        $this->assertSame([3, 2], $sizes);
+        $this->assertSame('1795784400000000000', $api->query(1)['page']);
     }
 
     public function testPaginateYieldsOneResponsePerPageUpToMaxPages(): void
@@ -133,6 +209,8 @@ class PaginationTest extends TestCase
 
     public function testPaginateStopsAtAVersion1CountAggregate(): void
     {
+        // Synthetic on purpose: a real v1 aggregate page has nextPage null. The
+        // 'n3' cursor here proves paging stops at the aggregate page anyway.
         $api = new ScriptedApi([
             self::v1Page([['count' => 1]], 'n2'),
             self::v1Page(['total' => 1], 'n3'),

@@ -80,6 +80,42 @@ final class ParamValidatorTest extends TestCase
         $this->assertSame(['sentiment' => 'positive', 'sentiment_score' => '0.5'], $out);
     }
 
+    /** @return array<string,array{0:mixed}> */
+    public static function nonFiniteSentimentScores(): array
+    {
+        return [
+            'NAN' => [NAN],
+            'INF' => [INF],
+            '-INF' => [-INF],
+            'string 1e999' => ['1e999'],
+            'string NaN' => ['NaN'],
+            'string Inf' => ['Inf'],
+        ];
+    }
+
+    /**
+     * @dataProvider nonFiniteSentimentScores
+     *
+     * @param mixed $score
+     */
+    public function testNonFiniteSentimentScoreIsRejected($score): void
+    {
+        try {
+            ParamValidator::validate('news_v2', ['sentiment' => 'positive', 'sentiment_score' => $score]);
+            $this->fail('expected NewsdataValidationError');
+        } catch (NewsdataValidationError $e) {
+            $this->assertSame('sentiment_score', $e->getParam());
+        }
+    }
+
+    public function testSentimentScoreStringIsSentWithoutSurroundingBlanks(): void
+    {
+        foreach ([' 0.5', "\f0.5", "\t\n0.5"] as $score) {
+            $out = ParamValidator::validate('news_v2', ['sentiment' => 'positive', 'sentiment_score' => $score]);
+            $this->assertSame('0.5', $out['sentiment_score'], json_encode($score));
+        }
+    }
+
     public function testCountRequiresDateRange(): void
     {
         $this->expectException(NewsdataValidationError::class);

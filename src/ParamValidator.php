@@ -14,7 +14,7 @@ use NewsdataIO\Exception\NewsdataValidationError;
  *  - `null` values are dropped;
  *  - arrays are comma-joined; booleans become `1` / `0`;
  *  - `size` must be an int within the allowed bounds;
- *  - `sentiment_score` must be numeric and requires `sentiment`;
+ *  - `sentiment_score` must be a finite number and requires `sentiment`;
  *  - mutually-exclusive groups are rejected;
  *  - unknown parameters for the endpoint are rejected;
  *  - `raw_query`, when present, must be the only parameter and is parsed and
@@ -99,8 +99,8 @@ final class ParamValidator
     }
 
     /**
-     * Count endpoints require an explicit date range, whether the dates are
-     * passed as parameters or inside raw_query.
+     * The v1 count endpoints require an explicit date range, whether the
+     * dates are passed as parameters or inside raw_query.
      *
      * @throws NewsdataValidationError
      */
@@ -224,7 +224,13 @@ final class ParamValidator
         if (is_bool($value) || !is_numeric($value)) {
             throw new NewsdataValidationError("{$param} must be a number", $param);
         }
-        return (string) $value;
+        // is_numeric() accepts NAN and INF (and strings such as '1e999');
+        // the API needs a finite number.
+        if (!is_finite((float) $value)) {
+            throw new NewsdataValidationError("{$param} must be a finite number", $param);
+        }
+        // Sent without the surrounding blanks is_numeric() allows.
+        return is_string($value) ? trim($value, " \t\n\r\v\f") : (string) $value;
     }
 
     /**

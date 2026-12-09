@@ -14,11 +14,12 @@
 </div>
 
 The official PHP client for the [Newsdata.io](https://newsdata.io) REST API. It
-wraps every endpoint (`latest`, `archive`, `sources`, `crypto`, `market`,
-`count`, `crypto/count`, `market/count`) with client-side parameter validation,
-automatic retries with exponential backoff, and a typed exception hierarchy. It
-also covers the real-time WebSocket service: register, list, and delete queries,
-and stream the matching news as it is published.
+wraps every API v2 endpoint (`news`, `market`, `crypto`, `sources`,
+`count/news`, `count/market`, `count/crypto`), plus the v1 endpoints, with
+client-side parameter validation, automatic retries with exponential backoff,
+and a typed exception hierarchy. It also covers the real-time WebSocket service:
+register, list, and delete queries, and stream the matching news as it is
+published.
 
 ## Requirements
 
@@ -44,17 +45,17 @@ require_once '/path/to/php-client/autoload.php';
 use NewsdataIO\NewsdataApi;
 use NewsdataIO\Exception\NewsdataException;
 
-$client = new NewsdataApi(NEWSDATA_API_KEY);
+$client = new NewsdataApi('YOUR_API_KEY');
 
 try {
-    $response = $client->get_latest_news([
+    $response = $client->get_news([
         'q'        => 'bitcoin',
         'country'  => ['us', 'gb'],   // string or array of strings
         'language' => 'en',
     ]);
 
     foreach ($response->results as $article) {
-        echo $article->title, PHP_EOL;
+        echo $article->title, ' - ', $article->url, PHP_EOL;
     }
 } catch (NewsdataException $e) {
     echo 'Request failed: ', $e->getMessage(), PHP_EOL;
@@ -78,9 +79,9 @@ unchanged.
 | `get_market($data)` | `/2/market` | Market / financial news |
 | `get_crypto($data)` | `/2/crypto` | Cryptocurrency news |
 | `get_sources($data)` | `/2/sources` | Available sources |
-| `get_count_news($data)` | `/2/count/news` | Aggregate news counts |
-| `get_count_market($data)` | `/2/count/market` | Aggregate market counts |
-| `get_count_crypto($data)` | `/2/count/crypto` | Aggregate crypto counts |
+| `get_count_news($data)` | `/2/count/news` | News counts per time interval |
+| `get_count_market($data)` | `/2/count/market` | Market news counts per time interval |
+| `get_count_crypto($data)` | `/2/count/crypto` | Crypto news counts per time interval |
 | `get_websocket_register($data)` | `/2/websocket/register` | Register a real-time query |
 | `get_websocket_fetch()` | `/2/websocket/fetch` | List registered queries |
 | `get_websocket_delete($id)` | `/2/websocket/delete` | Delete a registered query |
@@ -106,25 +107,20 @@ $response = $client->get_news([
     'source_url' => 'bbc.com',
     'content'    => true,
 ]);
+
+// market_id takes a listing id (aapl-us-vy), not a bare ticker.
+$client->get_market(['q' => 'apple', 'market_id' => 'aapl-us-vy']);
+
+// from_date / to_date are optional on the v2 count endpoints.
+$client->get_count_news([
+    'from_date' => '2024-01-01',
+    'to_date'   => '2024-01-31',
+    'interval'  => 'day',
+]);
 ```
 
 There is no `/2/archive` — `get_news()` covers historical news through
 `from_date` / `to_date`.
-
-### v1
-
-| Method | Endpoint | Notes |
-|--------|----------|-------|
-| `get_latest_news($data)` | `/1/latest` | Real-time news |
-| `news_archive($data)` | `/1/archive` | Historical news |
-| `news_sources($data)` | `/1/sources` | Available sources |
-| `get_crypto_news($data)` | `/1/crypto` | Cryptocurrency news |
-| `get_market_news($data)` | `/1/market` | Market / financial news |
-| `get_news_count($data)` | `/1/count` | Aggregate counts (requires `from_date`, `to_date`) |
-| `get_crypto_count($data)` | `/1/crypto/count` | Aggregate crypto counts (requires dates) |
-| `get_market_count($data)` | `/1/market/count` | Aggregate market counts (requires dates) |
-
-The real-time service is v2 only — there are no v1 WebSocket methods.
 
 Each `$data` value may be a single string or an array of strings. Parameter
 names are case-insensitive. See the
@@ -132,15 +128,23 @@ names are case-insensitive. See the
 [OpenAPI 3.1 spec](https://newsdata.io/openapi.json) — for the full
 parameter reference per endpoint.
 
-```php
-$client->get_market_news(['q' => 'apple', 'market_id' => 'AAPL']);
+### v1
 
-$client->get_news_count([
-    'from_date' => '2024-01-01',
-    'to_date'   => '2024-01-31',
-    'interval'  => 'day',
-]);
-```
+| Method | Endpoint | Notes |
+|--------|----------|-------|
+| `get_latest_news($data)` | `/1/latest` | Latest news |
+| `news_archive($data)` | `/1/archive` | Historical news |
+| `news_sources($data)` | `/1/sources` | Available sources |
+| `get_crypto_news($data)` | `/1/crypto` | Cryptocurrency news |
+| `get_market_news($data)` | `/1/market` | Market / financial news |
+| `get_news_count($data)` | `/1/count` | News counts: one total, or per time interval with `interval` (requires `from_date`, `to_date`) |
+| `get_crypto_count($data)` | `/1/crypto/count` | Crypto news counts: one total, or per time interval with `interval` (requires dates) |
+| `get_market_count($data)` | `/1/market/count` | Market news counts: one total, or per time interval with `interval` (requires dates) |
+
+The v1 methods are called the same way, with the v1 parameter names (the `v1`
+column of the mapping table in the v2 section above) — e.g.
+`$client->get_news_count(['from_date' => '2024-01-01', 'to_date' => '2024-01-31'])`.
+The real-time service is v2 only — there are no v1 WebSocket methods.
 
 ### Raw query
 
@@ -150,7 +154,7 @@ allowed keys (for the v1 count endpoints it must also carry `from_date` and
 `to_date`):
 
 ```php
-$client->get_latest_news(['raw_query' => 'q=bitcoin&country=us&language=en']);
+$client->get_news(['raw_query' => 'q=bitcoin&country=us&language=en']);
 ```
 
 ### Paging: scroll and paginate
@@ -174,8 +178,10 @@ foreach ($client->get_news(['q' => 'bitcoin', 'paginate' => true, 'max_pages' =>
 `max_result`; `paginate` stops at `max_pages` or when there is no next page.
 Version 2 methods follow `next_page` and return `total_results` / `next_page`;
 version 1 methods follow `nextPage` and return `totalResults` / `nextPage`. A
-version 1 count ends with its aggregate (an object in `results`): `scroll`
-returns it under `aggregate`, and `paginate` stops there. Parameters, a
+version 2 count, and a version 1 count called with `interval`, returns a list of
+per-interval counts, which `scroll` merges like articles. A version 1 count
+called without `interval` answers with one aggregate object in `results`:
+`scroll` returns it under `aggregate`, and `paginate` stops there. Parameters, a
 `raw_query` included, are validated once, before the first request. The client
 sleeps one second between pages; change it with
 `$client->setPaginationDelay($seconds)`.
@@ -186,19 +192,18 @@ Before any request is sent, parameters are validated and normalized. A
 `NewsdataValidationError` is raised (without spending API quota) when:
 
 - a parameter is not accepted by that endpoint;
-- mutually-exclusive parameters are set together — version 1:
-  `q`/`qInTitle`/`qInMeta`, `country`/`excludecountry`,
-  `category`/`excludecategory`, `language`/`excludelanguage`,
-  `domain`/`domainurl`/`excludedomain`/`excludedomainurl`; version 2:
+- mutually-exclusive parameters are set together — version 2:
   `q`/`q_in_title`/`q_in_meta`, `country`/`exclude_country`,
   `category`/`exclude_category`, `language`/`exclude_language`,
-  `source_url`/`exclude_source_url`;
+  `source_url`/`exclude_source_url`; version 1: the same groups under the
+  version 1 names (the domain group is
+  `domain`/`domainurl`/`excludedomain`/`excludedomainurl`);
 - `size` is outside 1–50;
-- `sentiment_score` is set without `sentiment`;
+- `sentiment_score` is set without `sentiment`, or is not a finite number;
 - a version 1 count endpoint is missing `from_date` or `to_date`.
 
-Booleans (`full_content`, `image`, `video`, `removeduplicate`, and the version 2
-`content`, `remove_duplicate`) are coerced to `1` / `0`.
+Booleans (`content`, `image`, `video`, `remove_duplicate`, and the version 1
+`full_content`, `removeduplicate`) are coerced to `1` / `0`.
 
 ## Real-time news (WebSocket)
 
@@ -296,7 +301,9 @@ All connection options are optional:
 
 ```php
 $ws = new NewsdataWebSocket($api, [
-    'baseUrl'           => 'wss://ws.newsdata.io/ws/event', // staging / self-hosted
+    // baseUrl: the production default; change it only for a staging or
+    // self-hosted server.
+    'baseUrl'           => 'wss://ws.newsdata.io/ws/event',
     'reconnect'         => true,   // auto-reconnect on transient drops; default true
     'reconnectDelay'    => 1.0,    // seconds before the first reconnect (doubles each retry)
     'reconnectDelayMax' => 30.0,   // cap on the reconnect delay
@@ -331,7 +338,7 @@ use NewsdataIO\Exception\NewsdataAPIError;
 use NewsdataIO\Exception\NewsdataNetworkError;
 
 try {
-    $client->get_latest_news(['q' => 'news']);
+    $client->get_news(['q' => 'news']);
 } catch (NewsdataValidationError $e) {
     // bad parameter — $e->getParam()
 } catch (NewsdataAuthError $e) {
@@ -363,9 +370,9 @@ NewsdataException                       (catch-all base)
     └── NewsdataWebSocketAuthError      (policy-violation close 1008)
 ```
 
-### Upgrading from 1.x
+### Upgrading from 0.x
 
-`NewsdataIO\NewsdataAPIException`, the single exception class of 1.x, is no longer thrown
+`NewsdataIO\NewsdataAPIException`, the single exception class of 0.x, is no longer thrown
 (the class still exists, marked deprecated, so old code keeps loading). A
 `catch (NewsdataAPIException $e)` block now silently stops catching API errors:
 catch `NewsdataException` (everything the SDK throws) or the specific
@@ -416,8 +423,10 @@ composer install
 composer test        # or: vendor/bin/phpunit
 ```
 
-The test suite (`tests/`) covers the parameter validator and runs entirely
-offline — no API key required.
+The test suite (`tests/`) runs entirely offline — no API key required. It
+covers the parameter validator, the v1 and v2 endpoint maps, `scroll` and
+`paginate`, the retry and quota rules, and the WebSocket client (query
+management, and streaming over a scripted connection).
 
 ## Related libraries
 

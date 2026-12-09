@@ -6,16 +6,16 @@ require_once __DIR__ . '/config.php';
 use NewsdataIO\Exception\NewsdataException;
 use NewsdataIO\NewsdataApi;
 
-$newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
-
 $data = [
     'q'    => 'bitcoin',
     'coin' => 'btc',
 ];
 
 try {
-    $response = $newsdataApiObj->get_crypto_news($data);
+    $newsdataApiObj = new NewsdataApi(NEWSDATA_API_KEY);
+    $response = $newsdataApiObj->get_crypto($data);
     var_dump($response);
 } catch (NewsdataException $e) {
     echo 'Request failed: ' . $e->getMessage() . PHP_EOL;
+    exit(1);
 }
