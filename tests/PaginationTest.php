@@ -272,25 +272,24 @@ class PaginationTest extends TestCase
 
     // ---- registration (PHP-6) ---------------------------------------------
 
-    public function testRegisterWithRawQuerySendsItsParamsPlusNewsType(): void
+    public function testRegisterWithRawQuerySendsItsParams(): void
     {
         $api = new ScriptedApi([
             [200, [], ['status' => 'success', 'results' => ['registration_id' => 'reg-1']]],
         ]);
 
-        $api->get_websocket_register(['raw_query' => 'q=bitcoin&language=en']);
+        $api->get_websocket_register_news(['raw_query' => 'q=bitcoin&language=en']);
 
         $this->assertSame('POST', $api->methods[0]);
         $sent = $api->query(0);
         $this->assertSame('bitcoin', $sent['q']);
         $this->assertSame('en', $sent['language']);
-        $this->assertSame('news', $sent['news_type']);
     }
 
     public function testRegisterRejectsACallerSuppliedNewsType(): void
     {
         $api = new ScriptedApi([]);
         $this->expectException(NewsdataValidationError::class);
-        $api->get_websocket_register(['q' => 'x', 'news_type' => 'market']);
+        $api->get_websocket_register_news(['q' => 'x', 'news_type' => 'market']);
     }
 }

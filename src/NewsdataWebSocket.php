@@ -17,7 +17,7 @@ use NewsdataIO\Exception\NewsdataWebSocketError;
  *     $api = new NewsdataApi('YOUR_API_KEY');
  *     $ws  = new NewsdataWebSocket($api);
  *
- *     $registered = $ws->register(['q' => 'bitcoin']);
+ *     $registered = $ws->registerNews(['q' => 'bitcoin']);
  *     $id = $registered->results->registration_id;
  *
  *     foreach ($ws->stream($id) as $response) {
@@ -25,6 +25,10 @@ use NewsdataIO\Exception\NewsdataWebSocketError;
  *             echo $article->title, PHP_EOL;
  *         }
  *     }
+ *
+ * For financial-market news, register with `registerMarket()` instead (for
+ * example `['market_id' => ['aapl-us-vy', 'msft-us-vy']]`); it needs market
+ * access on the plan.
  *
  * `stream()` is a generator: `break` out of the loop to stop, and the
  * connection is closed for you.
@@ -120,9 +124,42 @@ class NewsdataWebSocket
     // ---- query management -------------------------------------------------
 
     /**
-     * Register a real-time query.
+     * Register a real-time news query.
      *
-     * @see NewsdataApi::get_websocket_register()
+     * @see NewsdataApi::get_websocket_register_news()
+     *
+     * @param array $data
+     *
+     * @return array|object
+     */
+    public function registerNews(array $data = [])
+    {
+        return $this->api->get_websocket_register_news($data);
+    }
+
+    /**
+     * Register a real-time financial-market query; needs market access on the
+     * plan.
+     *
+     * @see NewsdataApi::get_websocket_register_market()
+     *
+     * @param array $data
+     *
+     * @return array|object
+     */
+    public function registerMarket(array $data = [])
+    {
+        return $this->api->get_websocket_register_market($data);
+    }
+
+    /**
+     * Register a real-time news query, after raising an `E_USER_DEPRECATED`
+     * notice on every call. Takes exactly the parameters of registerNews().
+     *
+     * @deprecated Use registerNews() instead, or registerMarket() for market
+     *             news. register() will be removed in a future release.
+     *
+     * @see NewsdataApi::get_websocket_register_news()
      *
      * @param array $data
      *
@@ -130,7 +167,12 @@ class NewsdataWebSocket
      */
     public function register(array $data = [])
     {
-        return $this->api->get_websocket_register($data);
+        trigger_error(
+            'NewsdataWebSocket::register() is deprecated and will be removed in a future release; '
+            . 'use registerNews() instead, or registerMarket() for market news',
+            E_USER_DEPRECATED
+        );
+        return $this->api->get_websocket_register_news($data);
     }
 
     /**
@@ -181,7 +223,10 @@ class NewsdataWebSocket
      *
      * Responses have `status`, `total_results` and `results` keys, and their
      * articles carry the same v2 layout as {@see NewsdataApi::get_news()}
-     * results. They are decoded the same way the REST methods decode theirs.
+     * results — or as {@see NewsdataApi::get_market()} results for a market
+     * registration (with `market_id` and `ticker`, no `category` or
+     * `ai.region`). They are decoded the same way the REST methods decode
+     * theirs.
      *
      * @param string $registrationId
      *
@@ -517,8 +562,9 @@ class NewsdataWebSocket
      *
      * On a refusal the server accepts the handshake, sends one error response
      * ({"status":"error","results":{"message":...,"code":...}}) and closes.
-     * Close 1008 is permanent: bad apikey or unknown registration_id
-     * (Unauthorized, InvalidRequest), exhausted credits (ApiLimitExceeded,
+     * Close 1008 is permanent: bad apikey, unknown registration_id, or no
+     * market access for a market registration (Unauthorized,
+     * InvalidRequest), exhausted credits (ApiLimitExceeded,
      * ApiKeyLimitExceeded), or too many devices on one registration_id
      * (DeviceLimitExceeded); the close reason is that bare code. 1011
      * (server error) and 1013 (the client read too slowly) are transient. A
