@@ -632,11 +632,11 @@ class NewsdataWebSocketTest extends TestCase
 
     // ---- query management -------------------------------------------------
 
-    public function testRegisterFiltersLeaveNewsTypeToTheClient(): void
+    public function testRegisterFiltersTakeNoNewsType(): void
     {
-        // news_type is set by get_websocket_register after validation, so a
-        // caller cannot pass one (it would be silently overwritten).
-        $filters = Constants::FILTERS['websocket_register'];
+        // The register endpoint selects the feed, so news_type is no filter
+        // and a caller-supplied one is rejected.
+        $filters = Constants::FILTERS['websocket_register_news'];
         $this->assertNotContains('news_type', $filters);
         $this->assertContains('q', $filters);
         // No date or paging filters on a registered query.
@@ -647,17 +647,11 @@ class NewsdataWebSocketTest extends TestCase
 
     // ---- API version 2 ----------------------------------------------------
     // The real-time service moved to API version 2: the management endpoints
-    // sit under /2/, news_type names the v2 news feed, and a registration
-    // takes the v2 filter vocabulary only.
-
-    public function testNewsTypeNamesTheV2NewsFeed(): void
-    {
-        $this->assertSame('news', Constants::WS_NEWS_TYPE);
-    }
+    // sit under /2/ and a registration takes the v2 filter vocabulary only.
 
     public function testRegisterTakesTheV2FilterNames(): void
     {
-        $filters = Constants::FILTERS['websocket_register'];
+        $filters = Constants::FILTERS['websocket_register_news'];
         foreach ([
             'q_in_title', 'q_in_meta', 'exclude_country', 'exclude_category',
             'exclude_language', 'source_url', 'exclude_source_url',
@@ -669,7 +663,7 @@ class NewsdataWebSocketTest extends TestCase
 
     public function testRegisterNoLongerTakesTheV1FilterNames(): void
     {
-        $filters = Constants::FILTERS['websocket_register'];
+        $filters = Constants::FILTERS['websocket_register_news'];
         foreach ([
             'qintitle', 'qinmeta', 'excludecountry', 'excludecategory',
             'excludelanguage', 'domain', 'domainurl', 'excludedomain',
@@ -683,13 +677,13 @@ class NewsdataWebSocketTest extends TestCase
     public function testRegisterRejectsAV1FilterName(): void
     {
         $this->expectException(NewsdataValidationError::class);
-        $this->api()->get_websocket_register(['qintitle' => 'pizza']);
+        $this->api()->get_websocket_register_news(['qintitle' => 'pizza']);
     }
 
     public function testRegisterKeepsTheV2SourceUrlMutexGroup(): void
     {
         $this->expectException(NewsdataValidationError::class);
-        ParamValidator::validate('websocket_register', [
+        ParamValidator::validate('websocket_register_news', [
             'source_url' => 'a.com',
             'exclude_source_url' => 'b.com',
         ]);
@@ -697,7 +691,8 @@ class NewsdataWebSocketTest extends TestCase
 
     public function testWebsocketEndpointsUseTheRightHttpMethods(): void
     {
-        $this->assertSame('POST', Constants::ENDPOINT_METHODS['websocket_register']);
+        $this->assertSame('POST', Constants::ENDPOINT_METHODS['websocket_register_news']);
+        $this->assertSame('POST', Constants::ENDPOINT_METHODS['websocket_register_market']);
         $this->assertSame('DELETE', Constants::ENDPOINT_METHODS['websocket_delete']);
         // fetch is absent, so it falls through to GET.
         $this->assertArrayNotHasKey('websocket_fetch', Constants::ENDPOINT_METHODS);
@@ -706,7 +701,8 @@ class NewsdataWebSocketTest extends TestCase
     public function testWebsocketEndpointPathsAreRegistered(): void
     {
         // The endpoint path carries the API version; real-time is v2 only.
-        $this->assertSame('2/websocket/register', Constants::ENDPOINTS['websocket_register']);
+        $this->assertSame('2/websocket/register/news', Constants::ENDPOINTS['websocket_register_news']);
+        $this->assertSame('2/websocket/register/market', Constants::ENDPOINTS['websocket_register_market']);
         $this->assertSame('2/websocket/fetch', Constants::ENDPOINTS['websocket_fetch']);
         $this->assertSame('2/websocket/delete', Constants::ENDPOINTS['websocket_delete']);
     }

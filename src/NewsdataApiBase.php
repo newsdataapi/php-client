@@ -85,15 +85,13 @@ class NewsdataApiBase
      * not sent to the API. Parameters are validated once, before the first
      * request.
      *
-     * @param string               $endpoint One of {@see Constants::ENDPOINTS}.
-     * @param array                $data     Raw user parameters.
-     * @param array<string,string> $fixed    Parameters the client itself adds
-     *                                       after validation.
+     * @param string $endpoint One of {@see Constants::ENDPOINTS}.
+     * @param array  $data     Raw user parameters.
      *
      * @return array|object|\Generator Decoded response body; the merged
      *                                 response (scroll); or a generator (paginate).
      */
-    protected function request(string $endpoint, array $data, array $fixed = [])
+    protected function request(string $endpoint, array $data)
     {
         if (!isset(Constants::ENDPOINTS[$endpoint])) {
             throw new Exception\NewsdataValidationError("Unknown endpoint: {$endpoint}");
@@ -102,7 +100,7 @@ class NewsdataApiBase
             ? $this->takePagingControls($data)
             : ['scroll' => false, 'paginate' => false, 'max_result' => null, 'max_pages' => null];
 
-        $params = array_merge(ParamValidator::validate($endpoint, $data), $fixed);
+        $params = ParamValidator::validate($endpoint, $data);
         $baseUrl = Constants::BASE_URL . Constants::ENDPOINTS[$endpoint];
 
         if ($mode['scroll']) {

@@ -93,15 +93,17 @@ final class Constants
         'count_market_v2' => '2/count/market',
         'count_crypto_v2' => '2/count/crypto',
         // The real-time service is v2 only.
-        'websocket_register' => '2/websocket/register',
-        'websocket_fetch'    => '2/websocket/fetch',
-        'websocket_delete'   => '2/websocket/delete',
+        'websocket_register_news'   => '2/websocket/register/news',
+        'websocket_register_market' => '2/websocket/register/market',
+        'websocket_fetch'           => '2/websocket/fetch',
+        'websocket_delete'          => '2/websocket/delete',
     ];
 
     /** HTTP method per endpoint; anything absent is a GET. */
     public const ENDPOINT_METHODS = [
-        'websocket_register' => 'POST',
-        'websocket_delete'   => 'DELETE',
+        'websocket_register_news'   => 'POST',
+        'websocket_register_market' => 'POST',
+        'websocket_delete'          => 'DELETE',
     ];
 
     /**
@@ -109,7 +111,8 @@ final class Constants
      * are exempt from the results-present check applied to the news endpoints.
      */
     public const RESULTS_OPTIONAL = [
-        'websocket_register',
+        'websocket_register_news',
+        'websocket_register_market',
         'websocket_fetch',
         'websocket_delete',
     ];
@@ -117,7 +120,11 @@ final class Constants
     /** Real-time WebSocket endpoint. */
     public const WS_BASE_URL = 'wss://ws.newsdata.io/ws/event';
 
-    /** The feed a registered query matches against; only news so far. */
+    /**
+     * @deprecated No longer used by the client: the register endpoint now
+     *             selects the feed. WS_NEWS_TYPE will be removed in a future
+     *             release.
+     */
     public const WS_NEWS_TYPE = 'news';
 
     /** Close code the server uses for a permanent connection rejection. */
@@ -342,16 +349,24 @@ final class Constants
         ],
         // Real-time query registration. The real-time service is v2 only, so
         // these are the v2 filter names. No date or paging filters apply — a
-        // registered query matches news as it is published. `news_type` is not
-        // accepted from the caller: get_websocket_register() adds it after
-        // validation (so it also works with raw_query).
-        'websocket_register' => [
+        // registered query matches news as it is published.
+        'websocket_register_news' => [
             'q', 'q_in_title', 'q_in_meta', 'country', 'exclude_country',
             'category', 'exclude_category', 'language', 'exclude_language',
             'source_url', 'exclude_source_url', 'source_priority', 'timezone',
             'content', 'image', 'video', 'remove_duplicate', 'tag', 'sentiment',
             'sentiment_score', 'region', 'organization', 'creator', 'datatype',
             'exclude_field',
+        ],
+        // Market query registration (get_websocket_register_market()): the
+        // news list minus category, exclude_category and region, plus
+        // market_id.
+        'websocket_register_market' => [
+            'q', 'q_in_title', 'q_in_meta', 'country', 'exclude_country',
+            'language', 'exclude_language', 'source_url', 'exclude_source_url',
+            'source_priority', 'timezone', 'content', 'image', 'video',
+            'remove_duplicate', 'tag', 'sentiment', 'sentiment_score',
+            'organization', 'market_id', 'creator', 'datatype', 'exclude_field',
         ],
         'websocket_fetch'  => [],
         'websocket_delete' => ['registration_id'],

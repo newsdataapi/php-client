@@ -310,18 +310,69 @@ class NewsdataApi extends NewsdataApiBase
     // ---- real-time query management ---------------------------------------
 
     /**
-     * Register a real-time WebSocket query. POST /2/websocket/register.
+     * Register a real-time WebSocket query for news.
+     * POST /2/websocket/register/news.
      *
      * The real-time service is v2 only, so this takes the same filter names as
      * {@see NewsdataApi::get_news()} (`q`, `q_in_title`, `country`,
      * `exclude_country`, `source_url`, `content`, `exclude_field`, `timezone`,
      * …); the date, paging and sorting filters, `id` and `url` do not apply to
-     * a standing query. The new query's id is at `results.registration_id` —
-     * pass it to {@see NewsdataWebSocket::stream()}.
+     * a standing query. The streamed articles have the get_news() layout. The
+     * new query's id is at `results.registration_id` — pass it to
+     * {@see NewsdataWebSocket::stream()}.
      *
      * Registering an identical query twice throws
      * {@see Exception\NewsdataAPIError} with status 409; the existing id is in
      * the response body.
+     *
+     * Replaces the deprecated {@see NewsdataApi::get_websocket_register()};
+     * for financial-market news use
+     * {@see NewsdataApi::get_websocket_register_market()}.
+     *
+     * @param array $data
+     *
+     * @return array|object
+     */
+    public function get_websocket_register_news(array $data = [])
+    {
+        return $this->request('websocket_register_news', $data);
+    }
+
+    /**
+     * Register a real-time WebSocket query for financial-market news.
+     * POST /2/websocket/register/market.
+     *
+     * Needs market access on the plan; without it the server answers 403,
+     * which throws {@see Exception\NewsdataAuthError}. Takes the filters of
+     * {@see NewsdataApi::get_market()} that apply to a standing query,
+     * `market_id` included (listing ids such as `aapl-us-vy`); `category`,
+     * `exclude_category` and `region` are not accepted and throw
+     * {@see Exception\NewsdataValidationError} before any request. The
+     * streamed articles have the get_market() layout: they carry `market_id`
+     * and `ticker`, and no `category` or `ai.region`. The new query's id is at
+     * `results.registration_id`; a duplicate throws a 409 as for
+     * {@see NewsdataApi::get_websocket_register_news()}.
+     *
+     * @param array $data
+     *
+     * @return array|object
+     */
+    public function get_websocket_register_market(array $data = [])
+    {
+        return $this->request('websocket_register_market', $data);
+    }
+
+    /**
+     * Register a real-time WebSocket query for news.
+     * POST /2/websocket/register/news.
+     *
+     * Takes exactly the parameters of
+     * {@see NewsdataApi::get_websocket_register_news()} and registers the same
+     * news query, after raising an `E_USER_DEPRECATED` notice on every call.
+     *
+     * @deprecated Use get_websocket_register_news() instead, or
+     *             get_websocket_register_market() for market news.
+     *             get_websocket_register() will be removed in a future release.
      *
      * @param array $data
      *
@@ -329,17 +380,21 @@ class NewsdataApi extends NewsdataApiBase
      */
     public function get_websocket_register(array $data = [])
     {
-        // news_type names the feed; the client adds it after validation, so a
-        // raw_query (which must be the only caller parameter) works too.
-        return $this->request('websocket_register', $data, ['news_type' => Constants::WS_NEWS_TYPE]);
+        trigger_error(
+            'NewsdataApi::get_websocket_register() is deprecated and will be removed in a future release; '
+            . 'use get_websocket_register_news() instead, or get_websocket_register_market() for market news',
+            E_USER_DEPRECATED
+        );
+        return $this->get_websocket_register_news($data);
     }
 
     /**
      * List the account's registered real-time queries.
      * GET /2/websocket/fetch. `results` is a list with one entry per query,
-     * each carrying its `registration_id`, the filters it was registered with
-     * (`query`), how many devices are streaming it now (`active_clients`) and
-     * when one last connected (`last_used`, UTC).
+     * each carrying its `registration_id`, its `stream_type` (`news` or
+     * `market`), the filters it was registered with (`query`), how many
+     * devices are streaming it now (`active_clients`) and when one last
+     * connected (`last_used`, UTC).
      *
      * @return array|object
      */

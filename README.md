@@ -82,7 +82,9 @@ unchanged.
 | `get_count_news($data)` | `/2/count/news` | News counts per time interval |
 | `get_count_market($data)` | `/2/count/market` | Market news counts per time interval |
 | `get_count_crypto($data)` | `/2/count/crypto` | Crypto news counts per time interval |
-| `get_websocket_register($data)` | `/2/websocket/register` | Register a real-time query |
+| `get_websocket_register_news($data)` | `/2/websocket/register/news` | Register a real-time news query |
+| `get_websocket_register_market($data)` | `/2/websocket/register/market` | Register a real-time market news query (needs market access) |
+| `get_websocket_register($data)` | `/2/websocket/register/news` | Deprecated: use `get_websocket_register_news` (or `get_websocket_register_market` for market news) |
 | `get_websocket_fetch()` | `/2/websocket/fetch` | List registered queries |
 | `get_websocket_delete($id)` | `/2/websocket/delete` | Delete a registered query |
 
@@ -217,34 +219,55 @@ use NewsdataIO\NewsdataWebSocket;
 $api = new NewsdataApi('YOUR_API_KEY');
 $ws  = new NewsdataWebSocket($api);
 
-$registered = $ws->register(['q' => 'bitcoin', 'language' => 'en']);
+$registered = $ws->registerNews(['q' => 'bitcoin', 'language' => 'en']);
 $registrationId = $registered->results->registration_id;
 ```
 
-`register()` takes the same filter names as `get_news()` (`q`, `q_in_title`,
-`country`, `exclude_country`, `source_url`, `content`, `exclude_field`,
-`timezone`, …) — the date, paging and sorting filters, `id` and `url` don't
-apply to a standing query, and `news_type` is set by the client. Registering an
-identical query twice throws `NewsdataAPIError` with status 409; the existing id
-is in the response body. `raw_query` works here too.
+`registerNews()` takes the same filter names as `get_news()` (`q`,
+`q_in_title`, `country`, `exclude_country`, `source_url`, `content`,
+`exclude_field`, `timezone`, …) — the date, paging and sorting filters, `id`
+and `url` don't apply to a standing query.
+
+For financial-market news, `registerMarket()` takes the filters of
+`get_market()` the same way — `market_id` included (listing ids such as
+`aapl-us-vy`); `category`, `exclude_category` and `region` are not accepted and
+throw a `NewsdataValidationError` before any request. It needs market access on
+your plan; without it the server answers 403, which throws a
+`NewsdataAuthError`:
+
+```php
+$registered = $ws->registerMarket(['market_id' => ['aapl-us-vy', 'msft-us-vy']]);
+```
+
+The original `register()` still registers a news query exactly as
+`registerNews()` does, but it is deprecated: every call raises an
+`E_USER_DEPRECATED` notice, and it will be removed in a future release.
+
+Registering an identical query twice throws `NewsdataAPIError` with status 409;
+the existing id is in the response body. `raw_query` works with both methods,
+checked against that method's filters.
 
 `fetch()` lists every registered query: `results` is a list with one entry per
-query, carrying its `registration_id`, the filters it was registered with
-(`query`), how many devices are streaming it now (`active_clients`) and when
-one last connected (`last_used`, UTC). `delete($id)` removes one. Once every
-registration the plan allows is in use, registering another throws a 429
+query, carrying its `registration_id`, its `stream_type` (`news` or `market`),
+the filters it was registered with (`query`), how many devices are streaming it
+now (`active_clients`) and when one last connected (`last_used`, UTC).
+`delete($id)` removes one. Once every registration the plan allows is in use,
+registering another throws a 429
 `NewsdataRateLimitError` carrying the code `RegistrationLimitExceeded`; it is
 not retried, since only deleting a registration frees a slot.
 
-All three also exist directly on the API object as
-`get_websocket_register()`, `get_websocket_fetch()` and
-`get_websocket_delete()`.
+These also exist directly on the API object as
+`get_websocket_register_news()`, `get_websocket_register_market()`,
+`get_websocket_fetch()` and `get_websocket_delete()`; the deprecated
+`get_websocket_register()` also raises an `E_USER_DEPRECATED` notice on every
+call.
 
 Then stream. Each response has `status`, `total_results` and `results` keys,
 and its articles carry the same v2 layout as `get_news()` results (`id`, `url`,
 `published_at`, …, with related fields grouped under `media`, `source` and
-`ai`). `stream()` is a generator — `break` out of the loop to stop, and the
-connection closes for you:
+`ai`) — or, for a market registration, the layout of `get_market()` results,
+with `market_id` and `ticker` and no `category` or `ai.region`. `stream()` is a
+generator — `break` out of the loop to stop, and the connection closes for you:
 
 ```php
 foreach ($ws->stream($registrationId) as $response) {
@@ -258,7 +281,8 @@ Transient drops (network errors, server restarts, abnormal closes) are
 reconnected automatically with a capped exponential backoff. Pass
 `'reconnect' => false` to stop on the first disconnect instead. A permanent
 rejection — bad API key or unknown
-`registration_id`, exhausted API credits, or too many simultaneous devices — throws
+`registration_id`, missing market access (for a market registration),
+exhausted API credits, or too many simultaneous devices — throws
 `NewsdataWebSocketAuthError` and is **not** retried.
 
 When it refuses a connection, the server accepts the handshake, sends one error
@@ -266,8 +290,9 @@ response — `{"status":"error","results":{"message":"…","code":"…"}}` — a
 closes. The stream never yields that response: it becomes the thrown error,
 whose message is the server's explanation, `getErrorCode()` its code and
 `getResponseBody()` the whole response. Close code **1008** is permanent; its
-reason is the bare code: `Unauthorized` or `InvalidRequest` (bad key or unknown
-`registration_id`), `ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
+reason is the bare code: `Unauthorized` or `InvalidRequest` (bad key, unknown
+`registration_id`, or no market access for a market registration),
+`ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
 up), `DeviceLimitExceeded` (more than 5 devices on one `registration_id`).
 Every other close code — `1011` (server error) and `1013` (the client read too
 slowly) included — is transient and reconnects; with `'reconnect' => false` it
@@ -322,7 +347,7 @@ $ws = new NewsdataWebSocket($api, [
 > ```
 >
 > It is an **optional** dependency — everything else in this SDK, including the
-> three `websocket/*` management endpoints above, works without it on every
+> `websocket/*` management endpoints above, works without it on every
 > supported PHP version. `stream()` throws a `NewsdataWebSocketError` at once,
 > telling you to install it, if it is missing.
 
